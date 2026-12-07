@@ -180,6 +180,7 @@ def notify_tomorrow():
         Tg = methods.Tg()
         groups = mysql.query("SELECT group_id AS id, COUNT(*) AS count FROM `group_subs` WHERE subscribe = 1 GROUP BY group_id ORDER BY count DESC", fetchall=True)
         tomorrow = date.today() + timedelta(days=1)
+        failures = 0
         for group in groups:
             group = mysql.query("SELECT * FROM `groups` WHERE id = %s", (group['id'], ))
             subscribers = mysql.query("SELECT * FROM `group_subs` g LEFT JOIN `notifies` n ON g.user_id = n.user AND date = CURDATE() WHERE `group_id` = %s AND `subscribe` = 1 AND date IS NULL", (group['id'], ), fetchall=True)
@@ -209,11 +210,23 @@ def notify_tomorrow():
                 Tg.makeButton("🌐 Расписание на неделю", web_app={"url": f"https://ssturasp.l27001.net/group/{group['sstu_id']}"}),
                 Tg.makeButton("❗ Отписаться от рассылки", f"toggle_sub/{group['id']}"), max_=2))
             for sub in subscribers:
-                res = Tg.sendMessage(sub['user_id'], msg, reply_markup=keyb)
-                mysql.query("INSERT INTO notifies (`user`, `date`) VALUES (%s, CURDATE())", (sub['user_id'], ))
-                if("error_code" in res and res["error_code"] == 403):
+                try:
+                    res = Tg.sendMessage(sub['user_id'], msg, reply_markup=keyb, request_timeout=(5, 30))
+                except requests.RequestException as exc:
+                    # Request URLs can contain the bot token; log only the exception type.
+                    logger.error("Notification request failed: %s", type(exc).__name__)
+                    failures += 1
+                    continue
+                if res.get("ok"):
+                    mysql.query("INSERT INTO notifies (`user`, `date`) VALUES (%s, CURDATE())", (sub['user_id'], ))
+                elif res.get("error_code") == 403:
                     mysql.query("UPDATE `group_subs` SET `subscribe` = 0 WHERE `user_id` = %s", (sub['user_id'], ))
+                else:
+                    logger.error("Telegram rejected notification: %s %s", res.get("error_code"), res.get("description"))
+                    failures += 1
                 sleep(0.04)
+        if failures:
+            raise RuntimeError(f"{failures} notification attempts failed")
     finally:
         mysql.close()
 

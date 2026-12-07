@@ -140,7 +140,7 @@ class Tg(BaseBot):
         return data
 
     def sendMessage(self, chat_id, text, allow_sending_without_reply=True,
-                    parse_mode="HTML", **kwargs):
+                    parse_mode="HTML", request_timeout=None, **kwargs):
         params = {
             "chat_id": chat_id,
             "text": text,
@@ -148,10 +148,10 @@ class Tg(BaseBot):
             "parse_mode": parse_mode
         }
         params.update(kwargs)
-        data = requests.get(f"{self.url}sendMessage", params=params, proxies=self.proxies)
+        data = requests.get(f"{self.url}sendMessage", params=params, proxies=self.proxies, timeout=request_timeout)
         while data.status_code == 429:
             sleep(data.json()['parameters']['retry_after'])
-            data = requests.get(f"{self.url}sendMessage", params=params, proxies=self.proxies)
+            data = requests.get(f"{self.url}sendMessage", params=params, proxies=self.proxies, timeout=request_timeout)
         return data.json()
 
     def sendPhoto(self, chat_id, photo, parse_mode="HTML", **kwargs):
